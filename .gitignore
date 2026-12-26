@@ -13,6 +13,9 @@ nbproject/private/
 .env
 .env.*
 !.env.example
+apps/mobile/android/key.properties
+*.jks
+*.keystore
 
 # Linux y editores
 *~

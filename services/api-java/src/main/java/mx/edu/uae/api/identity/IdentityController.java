@@ -52,12 +52,14 @@ public class IdentityController {
     @PostMapping
     @Transactional
     public ResponseEntity<?> login(@RequestBody LoginRequest request, HttpServletRequest httpRequest) throws GeneralSecurityException {
-        if (!limiter.allow(httpRequest.getRemoteAddr())) return error(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED");
-        if (request.email() == null || request.password() == null ||
-            request.email().length() > 254 || request.password().isEmpty() || request.password().length() > 1024) {
+        if (request == null || request.email() == null || request.password() == null ||
+            request.email().isBlank() || request.email().length() > 254 ||
+            request.password().isEmpty() || request.password().length() > 1024) {
+            if (!limiter.allow(httpRequest.getRemoteAddr())) return error(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED");
             return error(HttpStatus.BAD_REQUEST, "INVALID_REQUEST");
         }
         String email = request.email().strip().toLowerCase(Locale.ROOT);
+        if (!limiter.allow(httpRequest.getRemoteAddr(), email)) return error(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED");
         List<User> users = db.query(
             "SELECT u.id_usuario, u." + schema.emailColumn() + ", u.password_hash FROM public.usuarios u WHERE lower(u."
                 + schema.emailColumn() + ") = ?" + schema.userActiveFilter(),

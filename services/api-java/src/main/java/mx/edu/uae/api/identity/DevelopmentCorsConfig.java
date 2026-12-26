@@ -14,16 +14,16 @@ public class DevelopmentCorsConfig implements WebMvcConfigurer {
     private final List<String> origins;
 
     public DevelopmentCorsConfig(
-            @Value("${DEV_WEB_ORIGINS:${DEV_WEB_ORIGIN:}}") String configuredOrigins) {
+            @Value("${ALLOWED_WEB_ORIGINS:${DEV_WEB_ORIGINS:${DEV_WEB_ORIGIN:}}}") String configuredOrigins) {
         origins = configuredOrigins.isBlank()
             ? List.of()
             : Arrays.stream(configuredOrigins.split(","))
                 .map(String::trim)
                 .filter(origin -> !origin.isEmpty())
                 .toList();
-        if (origins.stream().anyMatch(origin -> !isLocalDevelopmentOrigin(origin))) {
+        if (origins.stream().anyMatch(origin -> !isAllowedOrigin(origin))) {
             throw new IllegalArgumentException(
-                "DEV_WEB_ORIGINS solo acepta orígenes HTTP localhost o de una IP privada.");
+                "ALLOWED_WEB_ORIGINS solo acepta orígenes HTTPS válidos u HTTP localhost/IP privada con puerto.");
         }
     }
 
@@ -31,6 +31,8 @@ public class DevelopmentCorsConfig implements WebMvcConfigurer {
     public void addCorsMappings(CorsRegistry registry) {
         if (!origins.isEmpty()) {
             String[] allowedOrigins = origins.toArray(String[]::new);
+            registry.addMapping("/api/v1/health").allowedOrigins(allowedOrigins)
+                .allowedMethods("GET");
             registry.addMapping("/api/v1/sessions/**").allowedOrigins(allowedOrigins)
                 .allowedMethods("GET", "POST").allowedHeaders("Authorization", "Content-Type");
             registry.addMapping("/api/v1/grades/**").allowedOrigins(allowedOrigins)
@@ -41,17 +43,28 @@ public class DevelopmentCorsConfig implements WebMvcConfigurer {
         }
     }
 
-    private static boolean isLocalDevelopmentOrigin(String origin) {
+    private static boolean isAllowedOrigin(String origin) {
+        if (origin == null || origin.isEmpty() || origin.contains("*")) return false;
         try {
             URI uri = URI.create(origin);
-            if (!"http".equals(uri.getScheme()) || uri.getPort() < 1 || uri.getPort() > 65535 ||
-                uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null ||
+            if (uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null ||
                 (uri.getPath() != null && !uri.getPath().isEmpty())) {
                 return false;
             }
+            String scheme = uri.getScheme();
             String host = uri.getHost();
+            if (host == null || host.isBlank() || host.contains(" ") || host.contains("*")) {
+                return false;
+            }
+            int port = uri.getPort();
+            if ("https".equals(scheme)) {
+                return port == -1 || (port >= 1 && port <= 65535);
+            }
+            if (!"http".equals(scheme) || port < 1 || port > 65535) {
+                return false;
+            }
             if ("localhost".equals(host)) return true;
-            if (host == null || !host.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) return false;
+            if (!host.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) return false;
             byte[] address = InetAddress.getByName(host).getAddress();
             int first = Byte.toUnsignedInt(address[0]);
             int second = Byte.toUnsignedInt(address[1]);

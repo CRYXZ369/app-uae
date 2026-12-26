@@ -45,6 +45,19 @@ class IdentityControllerTest {
     }
 
     @Test
+    void allowsDistinctUsersFromSharedCampusIpWhileLimitingPerAccount() {
+        LoginRateLimiter limiter = new LoginRateLimiter(Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+        for (int i = 0; i < 20; i++) {
+            assertTrue(limiter.allow("192.168.10.5", "alumno" + i + "@uae.edu.mx"));
+        }
+        for (int i = 0; i < 10; i++) {
+            assertTrue(limiter.allow("192.168.10.5", "objetivo@uae.edu.mx"));
+        }
+        assertFalse(limiter.allow("192.168.10.5", "objetivo@uae.edu.mx"));
+        assertTrue(limiter.allow("192.168.10.5", "otro@uae.edu.mx"));
+    }
+
+    @Test
     void noUserDoesNotAuthenticate() throws Exception {
         JdbcTemplate db = mock(JdbcTemplate.class);
         when(db.query(anyString(), any(org.springframework.jdbc.core.RowMapper.class), any(Object.class)))

@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: app-uae-api
+    runtime: docker
+    rootDir: services/api-java
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: SERVER_ADDRESS
+        value: 0.0.0.0
+      - key: DB_POOL_MAX
+        value: "5"
+      - key: DB_URL
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_CA_CERT_BASE64
+        sync: false
+      - key: ALLOWED_WEB_ORIGINS
+        sync: false

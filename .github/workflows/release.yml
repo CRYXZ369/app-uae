@@ -1,0 +1,105 @@
+name: Release APK & Web
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: Compilar y publicar release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validar PROD_API_BASE_URL
+        env:
+          PROD_API_BASE_URL: ${{ vars.PROD_API_BASE_URL }}
+        run: |
+          if [ -z "$PROD_API_BASE_URL" ]; then
+            echo "Falta configurar la variable de repositorio PROD_API_BASE_URL (ej. https://app-uae-api.onrender.com)."
+            exit 1
+          fi
+          case "$PROD_API_BASE_URL" in
+            https://*) ;;
+            *)
+              echo "PROD_API_BASE_URL debe comenzar con https://"
+              exit 1
+              ;;
+          esac
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Configurar firma Android (si existen secrets)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > apps/mobile/android/upload-keystore.jks
+            cat <<EOF > apps/mobile/android/key.properties
+          storePassword=$STORE_PASS
+          keyPassword=$KEY_PASS
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+            echo "Firma release configurada."
+          else
+            echo "Advertencia: faltan secrets de firma Android; el APK se firmará con clave debug."
+          fi
+
+      - name: Instalar dependencias y verificar pruebas
+        working-directory: apps/mobile
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Compilar APK release
+        working-directory: apps/mobile
+        env:
+          PROD_API_BASE_URL: ${{ vars.PROD_API_BASE_URL }}
+        run: |
+          flutter build apk --release --dart-define=API_BASE_URL="$PROD_API_BASE_URL"
+          TAG_NAME="${GITHUB_REF_NAME:-manual}"
+          cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/app-uae-${TAG_NAME}.apk"
+
+      - name: Compilar Flutter Web release
+        working-directory: apps/mobile
+        env:
+          PROD_API_BASE_URL: ${{ vars.PROD_API_BASE_URL }}
+        run: flutter build web --release --dart-define=API_BASE_URL="$PROD_API_BASE_URL"
+
+      - name: Subir artefactos
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-uae-release-${{ github.ref_name }}
+          path: |
+            apps/mobile/build/app/outputs/flutter-apk/app-uae-*.apk
+            apps/mobile/build/web/
+
+      - name: Publicar APK en GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
+          files: apps/mobile/build/app/outputs/flutter-apk/app-uae-*.apk
+
+      - name: Limpiar credenciales temporales de firma
+        if: always()
+        run: rm -f apps/mobile/android/key.properties apps/mobile/android/upload-keystore.jks
